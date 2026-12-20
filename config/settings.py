@@ -21,13 +21,20 @@ def _env_list(name: str, default: list[str]) -> list[str]:
     return [item.strip() for item in raw.split(",") if item.strip()]
 
 
-SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "dev-insecure-change-in-prod")
-DEBUG = os.environ.get("DEBUG", "True").lower() in ("1", "true", "yes")
+DEBUG = os.environ.get("DEBUG", "False").lower() in ("1", "true", "yes")
 
-# Cloud Run sets K_SERVICE; allow Cloud Run proxy hosts automatically while respecting ALLOWED_HOSTS.
+_secret_key = os.environ.get("DJANGO_SECRET_KEY", "").strip()
+if not _secret_key:
+    if DEBUG:
+        _secret_key = "dev-only-insecure-local-key"
+    else:
+        raise RuntimeError(
+            "DJANGO_SECRET_KEY environment variable must be set when DEBUG is False."
+        )
+SECRET_KEY = _secret_key
+
+# Cloud Run sets K_SERVICE; keep ALLOWED_HOSTS explicitly scoped.
 ALLOWED_HOSTS = _env_list("ALLOWED_HOSTS", ["localhost", "127.0.0.1", ".run.app"])
-if os.environ.get("K_SERVICE") and "*" not in ALLOWED_HOSTS:
-    ALLOWED_HOSTS.append("*")
 
 CSRF_TRUSTED_ORIGINS = _env_list(
     "CSRF_TRUSTED_ORIGINS",
@@ -147,6 +154,13 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 # Cloud Run terminates TLS at the load balancer and forwards X-Forwarded-Proto.
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+
+if not DEBUG:
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SECURE_CONTENT_TYPE_NOSNIFF = True
+    SECURE_HSTS_SECONDS = 31536000
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
 
 # Gemini AI settings (Bonus AI feature)
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
